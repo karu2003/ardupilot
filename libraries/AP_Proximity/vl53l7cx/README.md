@@ -29,6 +29,16 @@ not per-zone optical calibration. Verify mounting with a known target.
 Use `PRX1_ORIENT=1` for an upside-down sensor and `PRX1_YAW_CORR` for yaw.
 The nearest valid return per 3D face goes into the proximity boundary.
 
+## MAVLink bench check
+
+Stop the viewer and the console example, place a target in the center of the
+field of view, then run `python3 Tools/scripts/desktop-io/check_vl53l7cx.py`
+with `pymavlink` installed. The script starts the built example with
+`VL53L7CX_MAVLINK=1` and listens on localhost UDP 14677. It checks the
+standard `GCS_MAVLINK::send_proximity()` output (`DISTANCE_SENSOR`, ID 132)
+for horizontal sectors, not the raw 8×8 matrix. It needs no IMU, barometer
+or running Copter. Use `--bus` to select a bridge and `--port` to change UDP port.
+
 ## Vendor files
 
 STMicroelectronics X-CUBE-TOF1, revision `c12709c3ac802d91dd2a215178f53cb94c024709`,
