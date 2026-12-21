@@ -219,7 +219,7 @@ uint8_t vl53l7cx_is_alive(
 		uint8_t				*p_is_alive)
 {
 	uint8_t status = VL53L7CX_STATUS_OK;
-	uint8_t device_id, revision_id;
+	uint8_t device_id = 0, revision_id = 0;
 
 	status |= VL53L7CX_WrByte(&(p_dev->platform), 0x7fff, 0x00);
 	status |= VL53L7CX_RdByte(&(p_dev->platform), 0, &device_id);
@@ -712,6 +712,7 @@ uint8_t vl53l7cx_get_ranging_data(
 	uint16_t header_id, footer_id;
 	union Block_header *bh_ptr;
 	uint32_t i, j, msize;
+	uint8_t blocks = 0;
 	if (p_dev->data_read_size < 24 || p_dev->data_read_size > sizeof(p_dev->temp_buffer)) {
 		return VL53L7CX_STATUS_CORRUPTED_FRAME;
 	}
@@ -739,7 +740,7 @@ uint8_t vl53l7cx_get_ranging_data(
 			msize = bh_ptr->size;
 		}
 
-		if (msize > p_dev->data_read_size - i - 4) {
+		if (msize > p_dev->data_read_size - i - 12) {
 			return VL53L7CX_STATUS_CORRUPTED_FRAME;
 		}
 		switch(bh_ptr->idx){
@@ -763,7 +764,8 @@ uint8_t vl53l7cx_get_ranging_data(
 #endif
 #ifndef VL53L7CX_DISABLE_NB_TARGET_DETECTED
 			case VL53L7CX_NB_TARGET_DETECTED_IDX:
-				if (msize != sizeof(p_results->nb_target_detected)) return VL53L7CX_STATUS_CORRUPTED_FRAME;
+				if ((blocks & 1) || msize != sizeof(p_results->nb_target_detected)) return VL53L7CX_STATUS_CORRUPTED_FRAME;
+				blocks |= 1;
 				(void)memcpy(p_results->nb_target_detected,
 				&(p_dev->temp_buffer[i + (uint32_t)4]), msize);
 				break;
@@ -782,7 +784,8 @@ uint8_t vl53l7cx_get_ranging_data(
 #endif
 #ifndef VL53L7CX_DISABLE_DISTANCE_MM
 			case VL53L7CX_DISTANCE_IDX:
-				if (msize != sizeof(p_results->distance_mm)) return VL53L7CX_STATUS_CORRUPTED_FRAME;
+				if ((blocks & 2) || msize != sizeof(p_results->distance_mm)) return VL53L7CX_STATUS_CORRUPTED_FRAME;
+				blocks |= 2;
 				(void)memcpy(p_results->distance_mm,
 				&(p_dev->temp_buffer[i + (uint32_t)4]), msize);
 				break;
@@ -795,7 +798,8 @@ uint8_t vl53l7cx_get_ranging_data(
 #endif
 #ifndef VL53L7CX_DISABLE_TARGET_STATUS
 			case VL53L7CX_TARGET_STATUS_IDX:
-				if (msize != sizeof(p_results->target_status)) return VL53L7CX_STATUS_CORRUPTED_FRAME;
+				if ((blocks & 4) || msize != sizeof(p_results->target_status)) return VL53L7CX_STATUS_CORRUPTED_FRAME;
+				blocks |= 4;
 				(void)memcpy(p_results->target_status,
 				&(p_dev->temp_buffer[i + (uint32_t)4]), msize);
 				break;
@@ -810,6 +814,9 @@ uint8_t vl53l7cx_get_ranging_data(
 				break;
 		}
 		i += msize;
+	}
+	if (blocks != 7 || i != p_dev->data_read_size - 8) {
+		return VL53L7CX_STATUS_CORRUPTED_FRAME;
 	}
 
 #ifndef VL53L7CX_USE_RAW_FORMAT

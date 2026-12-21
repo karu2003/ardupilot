@@ -11,6 +11,8 @@ class AP_Proximity_VL53L7CX : public AP_Proximity_Backend {
 public:
     AP_Proximity_VL53L7CX(AP_Proximity &, AP_Proximity::Proximity_State &, AP_Proximity_Params &);
     void update() override;
+    // Main-thread diagnostic for the bench example, not a transmission time.
+    uint32_t last_frame_ms() const { return processed_ms; }
     float distance_min_m() const override { return 0.02f; }
     float distance_max_m() const override { return 3.5f; }
 

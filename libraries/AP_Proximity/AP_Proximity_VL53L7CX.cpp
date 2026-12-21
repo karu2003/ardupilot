@@ -87,7 +87,10 @@ AP_Proximity_VL53L7CX::AP_Proximity_VL53L7CX(AP_Proximity &front, AP_Proximity::
 bool AP_Proximity_VL53L7CX::start_ranging()
 {
     uint8_t alive = 0;
-    config.platform.failed = 0;
+    // Discard the previous stream counter and ULD scratch state. ST init
+    // performs a software reboot before loading firmware, including on retry.
+    memset(&config, 0, sizeof(config));
+    config.platform.device = dev.get();
     return vl53l7cx_is_alive(&config, &alive) == 0 && alive &&
            vl53l7cx_init(&config) == 0 &&
            vl53l7cx_set_resolution(&config, VL53L7CX_RESOLUTION_8X8) == 0 &&
@@ -112,17 +115,33 @@ void AP_Proximity_VL53L7CX::worker()
                     continue;
                 }
                 VL53L7CX_ResultsData data{};
-                if (vl53l7cx_get_ranging_data(&config, &data) != 0 || config.platform.failed) {
+                const uint8_t result = vl53l7cx_get_ranging_data(&config, &data);
+                if (result == VL53L7CX_STATUS_CORRUPTED_FRAME && !config.platform.failed) {
+                    continue; // Do not reload the firmware for one torn frame.
+                }
+                if (result != 0 || config.platform.failed) {
                     break;
                 }
                 Frame next{};
+                bool targets = false;
+                bool usable = false;
                 for (uint8_t i = 0; i < 64; i++) {
-                    // Accept only ST's valid single-return status. No interpolated obstacles.
-                    if (data.nb_target_detected[i] && data.target_status[i] == 5 && data.distance_mm[i] > 0) {
+                    if (!data.nb_target_detected[i]) {
+                        continue;
+                    }
+                    targets = true;
+                    if (data.target_status[i] == 5 && data.distance_mm[i] >= 20 && data.distance_mm[i] <= 3500) {
                         next.mm[i] = data.distance_mm[i];
+                        usable = true;
                     }
                 }
-                last_ms = next.timestamp_ms = AP_HAL::millis();
+                last_ms = AP_HAL::millis();
+                // Empty scenes are legitimate. Rejected returns alone do not
+                // refresh health, but are not an I2C failure either.
+                if (targets && !usable) {
+                    continue;
+                }
+                next.timestamp_ms = last_ms;
                 WITH_SEMAPHORE(_sem);
                 pending = next;
             }
@@ -154,10 +173,10 @@ void AP_Proximity_VL53L7CX::update()
     Matrix3f rotation;
     const bool push = database_prepare_for_push(pos, rotation);
     for (uint8_t i = 0; i < 64; i++) {
-        const float distance = frame.mm[i] * 0.001f;
-        if (distance < distance_min_m() || distance > distance_max_m()) {
+        if (frame.mm[i] == 0) {
             continue;
         }
+        const float distance = frame.mm[i] / 1000.0f;
         // ST datasheet, Effective zone orientation: zone 0 sees the upper right.
         const float horizontal = (3.5f - (i % 8)) * 7.5f;
         const float vertical = (3.5f - (i / 8)) * 7.5f;
