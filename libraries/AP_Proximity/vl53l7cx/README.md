@@ -16,8 +16,9 @@ build/desktop-io/examples/VL53L7CX --bus-path 'i2c0=/dev/dln2/i2c-*'
 
 For multiple bridges replace `*` with the bridge serial. The example uses instance 1 and
 prints the filtered boundary in meters and degrees. Initialization and
-firmware upload run in an IO worker. A fresh frame means `Good`, including
-an empty scene. After 500 ms without a frame the status becomes `NoData`;
+firmware upload run in an IO worker. A valid return or a genuinely empty
+frame refreshes `Good`. Frames with only rejected targets do not. After
+500 ms without a usable frame the status becomes `NoData`;
 old faces expire via the frontend. The worker retries after sensor errors;
 restart the process if Linux re-enumerates the USB adapter.
 
@@ -36,8 +37,26 @@ field of view, then run `python3 Tools/scripts/desktop-io/check_vl53l7cx.py`
 with `pymavlink` installed. The script starts the built example with
 `VL53L7CX_MAVLINK=1` and listens on localhost UDP 14677. It checks the
 standard `GCS_MAVLINK::send_proximity()` output (`DISTANCE_SENSOR`, ID 132)
-for horizontal sectors, not the raw 8×8 matrix. It needs no IMU, barometer
+for horizontal sectors, not the raw 8×8 matrix. The example also sends
+`NAMED_VALUE_INT PRX_FRAME` with the acquisition timestamp. The test checks
+distinct frames and skips 350 cm because that is also the expired-sector value.
+It needs no IMU, barometer
 or running Copter. Use `--bus` to select a bridge and `--port` to change UDP port.
+
+## QGroundControl
+
+With the viewer and the automated test stopped, start QGC and run:
+
+```sh
+VL53L7CX_MAVLINK=1 build/desktop-io/examples/VL53L7CX --serial0 udp:127.0.0.1:14550
+```
+
+Open Analyze Tools → MAVLink Inspector → DISTANCE_SENSOR [10] and inspect
+`current_distance` in cm. IDs 11 and 17 represent the neighboring horizontal
+sectors when available. The read-only example responds to version and parameter
+queries (`PRX1_TYPE`), allows changes to the distance stream interval and
+rejects unsupported commands. It is not a flight controller. QGC may show
+Not Ready; do not use this bench link for flight or mission management.
 
 ## Vendor files
 
